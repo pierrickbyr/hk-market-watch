@@ -188,14 +188,17 @@ Failures surface as structured logs and a CloudWatch alarm.
 
 ## Getting started
 
-> Detailed instructions will be added as each milestone is completed.
+**Prerequisites:** Python 3.12 and GNU Make (preinstalled on macOS and Linux; on Windows, use WSL).
 
-1. Clone the repository.
-2. Create a virtual environment and install the project in development mode.
-3. Copy `.env.example` to `.env` and fill in your values.
-4. Run the unit tests to validate your setup.
-5. Configure your own AWS account and budget alert before deploying anything.
-6. Deploy the `dev` environment with Terraform.
+1. Clone the repository and move into it.
+2. Run `make install` to create a virtual environment in `.venv` and install the project with its development tools. If your Python 3.12 binary has another name, run `make install PYTHON=<your-binary>`.
+3. Run `make test` to execute the test suite. Running `make` alone does the same.
+4. Run `make lint` to check code style without modifying any file.
+5. Run `make format` to reformat the code in place.
+
+No activation of the virtual environment is needed: the Makefile calls the tools directly.
+
+> Configuration through `.env` and AWS deployment instructions will be documented when the features that need them are built.
 
 ## Known limitations
 
