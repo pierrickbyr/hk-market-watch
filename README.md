@@ -193,7 +193,7 @@ Failures surface as structured logs and a CloudWatch alarm.
 1. Clone the repository and move into it.
 2. Run `make install` to create a virtual environment in `.venv` and install the project with its development tools. If your Python 3.12 binary has another name, run `make install PYTHON=<your-binary>`.
 3. Run `make test` to execute the test suite. Running `make` alone does the same.
-4. Run `make lint` to check code style without modifying any file.
+4. Run `make lint` to check code style and formatting without modifying any file. Run `make format` to fix formatting.
 5. Run `make format` to reformat the code in place.
 
 No activation of the virtual environment is needed: the Makefile calls the tools directly.
