@@ -11,6 +11,7 @@ install:
 
 lint:
 	$(VENV)/bin/ruff check src tests
+	$(VENV)/bin/ruff format --check src tests
 
 format:
 	$(VENV)/bin/ruff format src tests
