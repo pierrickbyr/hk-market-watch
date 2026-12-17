@@ -210,7 +210,7 @@ No activation of the virtual environment is needed: the Makefile calls the tools
 ## Author
 
 **Pierrick Boyer** · IT professional, relocating to Hong Kong
-[LinkedIn](in/pierrick-boyer-62a2b51a7) · [Email](mailto:pierrick-boyer-hk@gmail.com)
+[LinkedIn](https://www.linkedin.com/in/pierrick-boyer-62a2b51a7) · [Email](mailto:pierrick-boyer-hk@gmail.com)
 
 ## License
 
