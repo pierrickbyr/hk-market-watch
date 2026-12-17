@@ -1,5 +1,7 @@
 """HTTP client used by the ingestion code to call public data APIs."""
 
+from hkmw.common.errors import PermanentHttpError
+
 
 class HttpClient:
     """Thin wrapper around a requests-like session.
@@ -27,6 +29,16 @@ class HttpClient:
 
         Returns:
             The raw response body, as bytes.
+
+        Raises:
+            PermanentHttpError: If the server answers 404. It is raised on the
+                first attempt, without retrying.
         """
         r = self.session.get(url=url, timeout=timeout)
+
+        # A 404 is an ordinary response, not an exception from the session:
+        # the client has to look at the status code itself.
+        if r.status_code == 404:
+            raise PermanentHttpError(r.status_code, url)
+
         return r.content
