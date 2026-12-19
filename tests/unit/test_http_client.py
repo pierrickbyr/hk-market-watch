@@ -35,3 +35,15 @@ def test_get_raises_permanent_error_on_404():
 
     # Exactly one call: a permanent error must not be retried.
     assert fake_session.calls == [{"url": "https://example.com", "timeout": 5}]
+
+@pytest.mark.parametrize("error_code", [400, 401, 403, 404, 408])
+def test_get_raise_permanent_error_on_specific_400(error_code):
+    
+    fake_session = FakeSession([fake_response(status_code=error_code)])
+    client = HttpClient(session=fake_session, sleep=None)
+
+    with pytest.raises(PermanentHttpError) as exc_info:
+        client.get(url="https://example.com", timeout=5)
+
+    assert exc_info.value.status_code == error_code
+    assert exc_info.value.url == "https://example.com"

@@ -35,10 +35,11 @@ class HttpClient:
                 first attempt, without retrying.
         """
         r = self.session.get(url=url, timeout=timeout)
+        error_code = [400, 401, 403, 404, 408]
 
         # A 404 is an ordinary response, not an exception from the session:
         # the client has to look at the status code itself.
-        if r.status_code == 404:
+        if r.status_code == 404 or r.status_code in error_code:
             raise PermanentHttpError(r.status_code, url)
 
         return r.content
