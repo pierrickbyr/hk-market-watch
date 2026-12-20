@@ -50,3 +50,35 @@ class TransientHttpError(HttpClientError):
         self.attempts = attempts
 
         super().__init__(f"Transient HTTP error {status_code} for {url} after {attempts} attempts")
+
+
+class RateLimitedError(HttpClientError):
+    """HTTP 429 whose Retry-After asks for a longer wait than the client accepts.
+
+    The client raises it at once, without sleeping or retrying, when the
+    server's Retry-After is above ``MAX_RETRY_AFTER``: waiting that long would
+    exceed the Lambda time budget. It inherits from ``HttpClientError``, not
+    ``TransientHttpError``, because no retries were made, so ``attempts`` would
+    mean nothing here.
+
+    Args:
+        status_code: HTTP status code the server returned (429).
+        url: Address that was requested.
+        retry_after: Seconds the server asked to wait, from Retry-After.
+
+    Attributes:
+        status_code: HTTP status code the server returned (429).
+        url: Address that was requested.
+        retry_after: Seconds the server asked to wait, from Retry-After.
+    """
+
+    def __init__(self, status_code: int, url: str, retry_after: int):
+        self.status_code = status_code
+        self.url = url
+        self.retry_after = retry_after
+
+        # Says what the server asked for, so the logs show why the run gave up
+        # and when it is worth trying again.
+        super().__init__(
+            f"Rate limited ({status_code}) for {url}: server asks to retry after {retry_after} s"
+        )

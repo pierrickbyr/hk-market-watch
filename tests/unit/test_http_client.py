@@ -2,7 +2,7 @@
 
 import pytest
 
-from hkmw.common.errors import PermanentHttpError, TransientHttpError
+from hkmw.common.errors import PermanentHttpError, RateLimitedError, TransientHttpError
 from hkmw.common.http_client import HttpClient
 from tests.unit.fakes import FakeSession, fake_response
 
@@ -103,3 +103,85 @@ def test_get_raises_transient_error_when_503_persists():
 
     # Growing pauses between attempts, and none after the last one.
     assert sleeps == [1, 2, 4]
+
+
+def test_get_waits_retry_after_on_429_then_returns_body():
+    """A 429 is retried after the delay the server asks for in Retry-After."""
+    fake_session = FakeSession(
+        [
+            # Header values are always strings, exactly as they come over the wire.
+            fake_response(status_code=429, headers={"Retry-After": "3"}),
+            fake_response(body=b"ok"),
+        ]
+    )
+    # A list's append method works as a fake sleep: it records each delay instead of waiting.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    result = client.get(url="https://example.com", timeout=5)
+
+    # The body of the successful retry comes back untouched.
+    assert result == b"ok"
+
+    # Two calls: the rate-limited attempt and one retry.
+    assert len(fake_session.calls) == 2
+
+    # The pause comes from the server's header (3), not from BACKOFF_DELAYS (1).
+    assert sleeps == [3]
+
+
+def test_get_falls_back_to_backoff_on_429_without_retry_after():
+    """A 429 without Retry-After is retried after the normal backoff delay."""
+    fake_session = FakeSession(
+        [
+            # No headers at all: the server gave no hint on how long to wait.
+            fake_response(status_code=429),
+            fake_response(body=b"ok"),
+        ]
+    )
+    # A list's append method works as a fake sleep: it records each delay instead of waiting.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    result = client.get(url="https://example.com", timeout=5)
+
+    # A missing header must not crash the client: the retry still returns the body.
+    assert result == b"ok"
+
+    # Two calls: the rate-limited attempt and one retry.
+    assert len(fake_session.calls) == 2
+
+    # No header, so the client uses the first value of BACKOFF_DELAYS.
+    assert sleeps == [1]
+
+
+def test_get_raises_rate_limited_error_when_retry_after_exceeds_cap():
+    """A Retry-After above the cap raises RateLimitedError at once, with no sleep and no retry."""
+    # Only one response: if the client retried, the scenario would be exhausted
+    # and the test would fail.
+    fake_session = FakeSession(
+        [
+            # 120 s is above MAX_RETRY_AFTER: the client must give up instead of waiting.
+            fake_response(status_code=429, headers={"Retry-After": "120"}),
+        ]
+    )
+    # A list's append method works as a fake sleep: it records each delay instead of waiting.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    with pytest.raises(RateLimitedError) as exc_info:
+        client.get(url="https://example.com", timeout=5)
+
+    # The exception carries the code the server sent and the URL, for the logs.
+    assert exc_info.value.status_code == 429
+    assert exc_info.value.url == "https://example.com"
+
+    # It also carries the wait the server asked for, converted from string to int,
+    # so the caller knows when it is worth trying again.
+    assert exc_info.value.retry_after == 120
+
+    # Exactly one call: the client gave up instead of retrying.
+    assert fake_session.calls == [{"url": "https://example.com", "timeout": 5}]
+
+    # sleep was never called: waiting 120 s would blow the Lambda time budget.
+    assert sleeps == []
