@@ -170,6 +170,32 @@ def test_get_raises_network_error_when_connection_keeps_failing():
     assert sleeps == [1, 2, 4]
 
 
+def test_get_lets_missing_schema_escape_without_retry():
+    """A malformed URL raises MissingSchema unchanged, after one call, with no retry."""
+    fake_session = FakeSession(
+        [
+            # What requests raises for a URL without http:// or https://: a bug
+            # in our code, not a network failure.
+            requests.exceptions.MissingSchema(),
+        ]
+    )
+    # A list's append method works as a fake sleep: it records each delay instead of waiting.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    # The original exception escapes as itself, not wrapped in NetworkError:
+    # MissingSchema is not a Timeout or a ConnectionError, so the client's
+    # except clause does not match it.
+    with pytest.raises(requests.exceptions.MissingSchema):
+        client.get(url="example.com", timeout=5)
+
+    # Exactly one call: retrying a typo would never succeed.
+    assert len(fake_session.calls) == 1
+
+    # No pause: the client gave up at once instead of waiting for nothing.
+    assert sleeps == []
+
+
 def test_get_waits_retry_after_on_429_then_returns_body():
     """A 429 is retried after the delay the server asks for in Retry-After."""
     fake_session = FakeSession(
