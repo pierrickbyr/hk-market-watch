@@ -82,3 +82,27 @@ class RateLimitedError(HttpClientError):
         super().__init__(
             f"Rate limited ({status_code}) for {url}: server asks to retry after {retry_after} s"
         )
+
+
+class NetworkError(HttpClientError):
+    """The server never answered, on every attempt: timeout or connection failure.
+
+    The client retries ``requests.Timeout`` and ``requests.ConnectionError``
+    and raises this error once all its attempts are used up. There is no
+    status code, because no response ever arrived; the original requests
+    exception is kept as ``__cause__``.
+
+    Args:
+        url: Address that was requested.
+        attempts: Number of calls made before giving up.
+
+    Attributes:
+        url: Address that was requested.
+        attempts: Number of calls made before giving up.
+    """
+
+    def __init__(self, url: str, attempts: int):
+        self.url = url
+        self.attempts = attempts
+
+        super().__init__(f"Network error for {url}: no answer after {attempts} attempts")

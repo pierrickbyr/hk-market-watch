@@ -1,8 +1,14 @@
 """Unit tests for HttpClient."""
 
 import pytest
+import requests
 
-from hkmw.common.errors import PermanentHttpError, RateLimitedError, TransientHttpError
+from hkmw.common.errors import (
+    NetworkError,
+    PermanentHttpError,
+    RateLimitedError,
+    TransientHttpError,
+)
 from hkmw.common.http_client import HttpClient
 from tests.unit.fakes import FakeSession, fake_response
 
@@ -102,6 +108,65 @@ def test_get_raises_transient_error_when_503_persists():
     assert len(fake_session.calls) == 4
 
     # Growing pauses between attempts, and none after the last one.
+    assert sleeps == [1, 2, 4]
+
+
+def test_get_retries_once_on_timeout_then_returns_body():
+    """A timeout is retried after a 1 s pause, and the next 200 returns its body."""
+    fake_session = FakeSession(
+        [
+            # The exception itself, not a response: FakeSession raises it,
+            # the way a real session raises when the server does not answer.
+            requests.Timeout(),
+            fake_response(body=b"ok"),
+        ]
+    )
+    # A list's append method works as a fake sleep: it records each delay
+    # instead of waiting, so the test runs instantly.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    result = client.get(url="https://example.com", timeout=5)
+
+    # The body of the successful retry comes back untouched.
+    assert result == b"ok"
+
+    # Two calls: the attempt that timed out still counts, then one retry.
+    assert fake_session.calls == [
+        {"url": "https://example.com", "timeout": 5},
+        {"url": "https://example.com", "timeout": 5},
+    ]
+
+    # No response means no Retry-After, so the pause is the first backoff delay.
+    assert sleeps == [1]
+
+
+def test_get_raises_network_error_when_connection_keeps_failing():
+    """A connection error on every attempt raises NetworkError after 4 calls and 3 pauses."""
+    # Exactly four exception items, one per attempt: a fifth call would exhaust
+    # the scenario and fail the test. A list comprehension builds four distinct
+    # instances, one per attempt, like four separate failures on the network.
+    fake_session = FakeSession([requests.ConnectionError() for _ in range(4)])
+    # A list's append method works as a fake sleep: it records each delay instead of waiting.
+    sleeps = []
+    client = HttpClient(session=fake_session, sleep=sleeps.append)
+
+    with pytest.raises(NetworkError) as exc_info:
+        client.get(url="https://example.com", timeout=5)
+
+    # No status code here: the server never answered. The error says which URL
+    # failed and how hard the client tried.
+    assert exc_info.value.url == "https://example.com"
+    assert exc_info.value.attempts == 4
+
+    # The original requests exception is kept as the cause (raise ... from exc),
+    # so the logs show the real network failure under the NetworkError.
+    assert isinstance(exc_info.value.__cause__, requests.ConnectionError)
+
+    # Same retry policy as for a 503: one attempt plus three retries.
+    assert len(fake_session.calls) == 4
+
+    # No response means no Retry-After: plain backoff, and no pause after the last attempt.
     assert sleeps == [1, 2, 4]
 
 

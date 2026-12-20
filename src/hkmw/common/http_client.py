@@ -1,6 +1,13 @@
 """HTTP client used by the ingestion code to call public data APIs."""
 
-from hkmw.common.errors import PermanentHttpError, RateLimitedError, TransientHttpError
+import requests
+
+from hkmw.common.errors import (
+    NetworkError,
+    PermanentHttpError,
+    RateLimitedError,
+    TransientHttpError,
+)
 
 # Client errors that retrying will never fix: the client fails fast on them.
 PERMANENT_STATUS_CODES = frozenset({400, 401, 403, 404, 408})
@@ -8,6 +15,12 @@ PERMANENT_STATUS_CODES = frozenset({400, 401, 403, 404, 408})
 # Server errors that often go away on their own, so a retry can succeed.
 # 501 (Not Implemented) and 505 are left out: retrying them never helps.
 RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
+
+# Network failures where the server never answered: a timeout, or a connection
+# that could not be opened or was cut. Retrying can succeed. Other requests
+# exceptions (bad URL, missing schema) are bugs and escape unchanged.
+# A tuple, because that is what an except clause accepts.
+RETRYABLE_EXCEPTIONS = (requests.Timeout, requests.ConnectionError)
 
 # Pause before each retry, in seconds. Its length sets the number of retries:
 # three delays means one attempt plus three retries, four calls in total.
@@ -59,11 +72,28 @@ class HttpClient:
                 or a 429.
             RateLimitedError: If a 429 asks, through Retry-After, for a longer
                 wait than ``MAX_RETRY_AFTER``. Raised at once, without sleeping.
+            NetworkError: If every attempt timed out or failed to connect.
         """
         max_attempts = len(BACKOFF_DELAYS) + 1
 
         for attempt in range(max_attempts):
-            r = self.session.get(url=url, timeout=timeout)
+            # The try only wraps the call: any other line that raised one of
+            # these exceptions would be a bug, not a network failure.
+            try:
+                r = self.session.get(url=url, timeout=timeout)
+            except RETRYABLE_EXCEPTIONS as exc:
+                # The server never answered. On the last attempt, give up and
+                # keep the requests exception as the cause (from exc), so the
+                # logs show the real failure under NetworkError.
+                if attempt == max_attempts - 1:
+                    raise NetworkError(url=url, attempts=max_attempts) from exc
+
+                # No response means no Retry-After: wait the plain backoff.
+                self.sleep(BACKOFF_DELAYS[attempt])
+
+                # Skip the status checks below: there is no response to check,
+                # and r would still hold the previous attempt's response.
+                continue
 
             # An error status is an ordinary response, not an exception from
             # the session: the client has to look at the status code itself.

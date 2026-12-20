@@ -29,13 +29,15 @@ def fake_response(body: bytes | None = None, status_code: int = 200, headers: di
 
 
 class FakeSession:
-    """Fake ``requests.Session`` that replays a scripted list of responses.
+    """Fake ``requests.Session`` that replays a scripted list of outcomes.
 
-    Each call to ``get`` returns the next response of the scenario and is
-    recorded in ``calls``, so a test can check what the client sent.
+    Each call to ``get`` takes the next item of the scenario and is recorded in
+    ``calls``, so a test can check what the client sent. A response item is
+    returned; an exception item, such as ``requests.Timeout()``, is raised, the
+    way a real session raises when the network fails.
 
     Args:
-        scenario: Ordered responses to return, one per ``get`` call.
+        scenario: Ordered responses or exceptions, one per ``get`` call.
 
     Attributes:
         calls: One dict per ``get`` call, with the ``url`` and ``timeout`` used.
@@ -56,14 +58,25 @@ class FakeSession:
             The next response in the scenario.
 
         Raises:
+            Exception: The next scenario item, when it is an exception.
             AssertionError: If the client calls more times than the scenario
-                has responses.
+                has items.
         """
+        # Recorded first, so failed attempts are counted too.
         self.calls.append({"url": url, "timeout": timeout})
 
+        # The try only wraps the line that can run out of items, so the
+        # StopIteration it catches can only mean "scenario exhausted".
         try:
-            return next(self.scenario)
+            item = next(self.scenario)
         except StopIteration:
             raise AssertionError(
                 "Scenario exhausted: the client has called too many times"
             ) from None
+
+        # An exception item stands for a network failure: raise it, as a real
+        # session would, instead of returning it.
+        if isinstance(item, Exception):
+            raise item
+
+        return item
