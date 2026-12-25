@@ -2,6 +2,7 @@
 
 import json
 import logging
+import sys
 from datetime import UTC, datetime
 
 # Attributes that Python sets on every log record, such as lineno and pathname.
@@ -53,3 +54,32 @@ class JsonFormatter(logging.Formatter):
             fields["exception"] = self.formatException(record.exc_info)
 
         return json.dumps(fields)
+
+
+def configure_logging(level: int) -> None:
+    """Send the logs of the application to stdout, as JSON.
+
+    Called once at startup. Calling it again is safe: it replaces the handler
+    instead of adding a second one, which would print every line twice.
+
+    Args:
+        level: Logging level as an int, such as ``Settings.log_level``.
+    """
+    # Parent of every logger named after a module of the package, such as
+    # hkmw.common.http_client: their messages travel up to this handler.
+    logger = logging.getLogger("hkmw")
+
+    # On Lambda, stdout goes to CloudWatch Logs.
+    handler = logging.StreamHandler(sys.stdout)
+    handler.setFormatter(JsonFormatter())
+
+    # An assignment, not addHandler: the new list replaces any previous handler.
+    logger.handlers = [handler]
+
+    # setLevel, not an assignment: loggers remember which levels are enabled, and
+    # only setLevel clears that memory when the level changes.
+    logger.setLevel(level)
+
+    # Messages stop here. Lambda puts its own handler on the root logger, which
+    # would otherwise print every line a second time.
+    logger.propagate = False

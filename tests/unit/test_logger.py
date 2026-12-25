@@ -4,7 +4,31 @@ import json
 import logging
 import sys
 
-from hkmw.common.logger import JsonFormatter
+import pytest
+
+from hkmw.common.logger import JsonFormatter, configure_logging
+
+
+@pytest.fixture
+def hkmw_logger():
+    """Give the hkmw logger to a test, then restore its original state.
+
+    getLogger("hkmw") returns the same object in the whole program, so without
+    this a change made by one test would still be there in the next ones.
+    """
+    logger = logging.getLogger("hkmw")
+    # list() makes a copy: the original list can change during the test.
+    saved_handlers = list(logger.handlers)
+    saved_level = logger.level
+    saved_propagate = logger.propagate
+
+    # The test runs here. The lines below run after it, even if it fails.
+    yield logger
+
+    logger.handlers = saved_handlers
+    # setLevel, not an assignment: it also clears the levels cached by logging.
+    logger.setLevel(saved_level)
+    logger.propagate = saved_propagate
 
 
 def test_json_formatter_outputs_message_and_level():
@@ -93,3 +117,32 @@ def test_json_formatter_includes_traceback():
     assert "ValueError: bad data" in result["exception"]
     # One JSON object per line: json.dumps escapes the line breaks of the traceback.
     assert "\n" not in output
+
+
+def test_configure_logging_twice_keeps_one_handler(hkmw_logger):
+    """Configuring twice keeps a single handler, so no line is printed twice."""
+    configure_logging(logging.INFO)
+    configure_logging(logging.INFO)
+
+    assert len(hkmw_logger.handlers) == 1
+
+
+def test_configure_logging_applies_last_level(hkmw_logger):
+    """The last level wins, for the hkmw logger and for the loggers of its modules."""
+    # Named like a module of the package: it has no level of its own and uses hkmw's.
+    child = logging.getLogger("hkmw.test")
+
+    configure_logging(logging.INFO)
+    # This call also makes the child remember the answer, which setLevel must clear.
+    assert not child.isEnabledFor(logging.DEBUG)
+
+    configure_logging(logging.DEBUG)
+    assert hkmw_logger.level == logging.DEBUG
+    assert child.isEnabledFor(logging.DEBUG)
+
+
+def test_configure_logging_does_not_propagate_to_root(hkmw_logger):
+    """Messages stop at the hkmw logger, so the root handler cannot print them again."""
+    configure_logging(logging.INFO)
+
+    assert hkmw_logger.propagate is False
