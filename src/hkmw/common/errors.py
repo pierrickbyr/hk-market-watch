@@ -1,4 +1,4 @@
-"""Exceptions raised by the HTTP client."""
+"""Exceptions raised by the application: HTTP client and configuration."""
 
 
 class HttpClientError(Exception):
@@ -106,3 +106,11 @@ class NetworkError(HttpClientError):
         self.attempts = attempts
 
         super().__init__(f"Network error for {url}: no answer after {attempts} attempts")
+
+
+class ConfigError(Exception):
+    """Configuration error, such as an invalid LOG_LEVEL.
+
+    Not an HttpClientError: it comes from the environment, not from a request.
+    The code that raises it writes the message, so no attributes are needed.
+    """
