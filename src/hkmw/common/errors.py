@@ -1,4 +1,4 @@
-"""Exceptions raised by the application: HTTP client and configuration."""
+"""Exceptions raised by the application: HTTP client, configuration and HKMA API."""
 
 
 class HttpClientError(Exception):
@@ -114,3 +114,29 @@ class ConfigError(Exception):
     Not an HttpClientError: it comes from the environment, not from a request.
     The code that raises it writes the message, so no attributes are needed.
     """
+
+
+class HkmaApiError(Exception):
+    """HKMA answered HTTP 200, but the body says the request failed.
+
+    Not an HttpClientError: the HTTP exchange worked, and the failure is only
+    visible in the ``header`` of the JSON body, where ``success`` is false.
+
+    Args:
+        err_code: HKMA's own error code, kept as a string ("0000" is a code,
+            not a number).
+        err_msg: HKMA's own error message.
+        url: Address that was requested.
+
+    Attributes:
+        err_code: HKMA's own error code.
+        err_msg: HKMA's own error message.
+        url: Address that was requested.
+    """
+
+    def __init__(self, err_code: str, err_msg: str, url: str):
+        self.err_code = err_code
+        self.err_msg = err_msg
+        self.url = url
+
+        super().__init__(f"Error {err_code} from {url}: {err_msg}")

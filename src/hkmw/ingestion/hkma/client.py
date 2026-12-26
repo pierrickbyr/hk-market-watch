@@ -1,0 +1,59 @@
+"""Client for the HKMA public API."""
+
+import json
+
+from hkmw.common.errors import HkmaApiError
+
+
+def fetch_pages(client, url, pagesize):
+    """Fetch every page of an HKMA dataset and return the raw bodies.
+
+    The bodies are returned untouched, so they can be stored as they are and
+    parsed again later if the parsing code turns out to have a bug.
+
+    Args:
+        client: ``HttpClient`` used to send the requests.
+        url: Endpoint address, without a query string.
+        pagesize: Number of rows to ask for per page. HKMA documents a maximum
+            of 1000.
+
+    Returns:
+        A list of raw response bodies, as bytes, one per page, in the order HKMA
+        sent them. The final empty page is left out.
+
+    Raises:
+        HkmaApiError: If HKMA reports a failure in the body of an HTTP 200.
+        HttpClientError: If a request fails; raised by ``client``.
+        KeyError: If HKMA reports a success but the body has no ``result`` or
+            ``records``, which means the format of the API changed.
+    """
+    offset = 0
+    pages = []
+
+    # HKMA never gives the total number of rows (datasize only counts the
+    # current page), so the number of pages is unknown until an empty one comes.
+    while True:
+        body = client.get(f"{url}?pagesize={pagesize}&offset={offset}")
+        data = json.loads(body)
+        header = data.get("header", {})
+
+        # Checked before the records: a failure can come with an empty list,
+        # which would look like the last page and silently lose the rest.
+        if not header.get("success"):
+            raise HkmaApiError(
+                err_code=header.get("err_code"), err_msg=header.get("err_msg"), url=url
+            )
+
+        records = data["result"]["records"]
+
+        # Stop on an empty page, not on a short one: if HKMA ever caps pagesize,
+        # a short page would not mean the end of the data.
+        if not records:
+            return pages
+
+        # Keep the raw body, not the parsed records, which only serve to count.
+        pages.append(body)
+
+        # Move by the rows received, not by pagesize, so a page shorter than
+        # requested does not make the next request skip rows.
+        offset += len(records)
