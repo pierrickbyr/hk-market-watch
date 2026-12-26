@@ -3,12 +3,17 @@
 import json
 import logging
 import sys
+from contextvars import ContextVar
 from datetime import UTC, datetime
 
 # Attributes that Python sets on every log record, such as lineno and pathname.
 # Read from an empty record, so the list always matches the Python version in use.
 # Any other attribute of a record was passed by the caller with extra=.
 STANDARD_ATTRIBUTES = frozenset(vars(logging.makeLogRecord({})))
+
+# Id of the current Lambda invocation, or None outside Lambda. It is kept here, not
+# passed with extra=, so that every line has it, whichever module writes the line.
+_request_id: ContextVar[str | None] = ContextVar("request_id", default=None)
 
 
 class JsonFormatter(logging.Formatter):
@@ -27,6 +32,7 @@ class JsonFormatter(logging.Formatter):
         Returns:
             A JSON object with the keys ``logger``, ``timestamp``, ``message``
             and ``level``, plus one key for each field passed with ``extra=``.
+            Also ``requestId`` if it was set, and ``exception`` if there is one.
         """
         # The time of the event, not of the formatting. Without tz, the result would
         # be in the local time of the machine and have no offset.
@@ -49,6 +55,12 @@ class JsonFormatter(logging.Formatter):
                 "level": record.levelname,
             }
         )
+
+        # Read for every line, because the id changes at each invocation. Same key as
+        # in Lambda's own JSON logs, so one query finds both.
+        request_id = _request_id.get()
+        if request_id is not None:
+            fields["requestId"] = request_id
 
         if record.exc_info:
             fields["exception"] = self.formatException(record.exc_info)
@@ -83,3 +95,16 @@ def configure_logging(level: int) -> None:
     # Messages stop here. Lambda puts its own handler on the root logger, which
     # would otherwise print every line a second time.
     logger.propagate = False
+
+
+def set_request_id(request_id: str | None) -> None:
+    """Set the request id that is added to every log line.
+
+    Called by the Lambda handlers at the start of each invocation, because Lambda
+    reuses the same process: without it, the lines would keep the previous id.
+
+    Args:
+        request_id: Id of the invocation, such as ``context.aws_request_id``, or
+            None to remove it.
+    """
+    _request_id.set(request_id)
