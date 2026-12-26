@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from hkmw.common.logger import JsonFormatter, configure_logging
+from hkmw.common.logger import JsonFormatter, configure_logging, set_request_id
 
 
 @pytest.fixture
@@ -29,6 +29,13 @@ def hkmw_logger():
     # setLevel, not an assignment: it also clears the levels cached by logging.
     logger.setLevel(saved_level)
     logger.propagate = saved_propagate
+
+
+@pytest.fixture
+def clean_request_id():
+    """Remove the request id after a test, so that it cannot leak into the next one."""
+    yield
+    set_request_id(None)
 
 
 def test_json_formatter_outputs_message_and_level():
@@ -146,3 +153,34 @@ def test_configure_logging_does_not_propagate_to_root(hkmw_logger):
     configure_logging(logging.INFO)
 
     assert hkmw_logger.propagate is False
+
+
+def test_json_formatter_includes_request_id(clean_request_id):
+    """Once the request id is set, it is in the output without being passed to the logger."""
+    set_request_id("abc-123")
+    # The record knows nothing about the id: the formatter must add it by itself.
+    record = logging.makeLogRecord({"msg": "hello", "levelname": "INFO"})
+
+    result = json.loads(JsonFormatter().format(record=record))
+
+    assert result["requestId"] == "abc-123"
+
+
+def test_json_formatter_omits_request_id_when_not_set(clean_request_id):
+    """Without a request id, such as on a local machine, the field is left out."""
+    record = logging.makeLogRecord({"msg": "hello", "levelname": "INFO"})
+
+    result = json.loads(JsonFormatter().format(record=record))
+
+    # Fails if the formatter writes "requestId": null instead of no field at all.
+    assert "requestId" not in result
+
+
+def test_json_formatter_extra_cannot_overwrite_request_id(clean_request_id):
+    """An extra field named requestId does not replace the real id of the request."""
+    set_request_id("abc-123")
+    record = logging.makeLogRecord({"msg": "hello", "levelname": "INFO", "requestId": "oops"})
+
+    result = json.loads(JsonFormatter().format(record=record))
+
+    assert result["requestId"] == "abc-123"
