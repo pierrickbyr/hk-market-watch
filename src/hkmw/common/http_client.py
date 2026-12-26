@@ -22,6 +22,13 @@ RETRYABLE_STATUS_CODES = frozenset({500, 502, 503, 504})
 # A tuple, because that is what an except clause accepts.
 RETRYABLE_EXCEPTIONS = (requests.Timeout, requests.ConnectionError)
 
+# Seconds to wait for the server, as requests' (connect, read) tuple: 3 s to
+# open the connection, then 10 s between bytes of the answer. requests has no
+# default timeout, so without one a silent server would hang the Lambda.
+# Worst case per call: 4 attempts x 13 s + up to 3 x 10 s of Retry-After = 82 s,
+# so the ingestion Lambda timeout must be set above that (Terraform, later).
+DEFAULT_TIMEOUT = (3, 10)
+
 # Pause before each retry, in seconds. Its length sets the number of retries:
 # three delays means one attempt plus three retries, four calls in total.
 BACKOFF_DELAYS = (1, 2, 4)
@@ -40,18 +47,24 @@ class HttpClient:
     The session and the sleep function are injected so tests can replace
     them with fakes and run without network access or real waiting.
 
+    The timeout is set once, here, and applied to every call: callers cannot
+    forget it or pick a value that breaks the Lambda time budget.
+
     Args:
         session: Object with a ``get(url=..., timeout=...)`` method that
             returns a ``requests.Response``, such as ``requests.Session``.
         sleep: Function that pauses for a number of seconds, such as
             ``time.sleep``. Called between retries.
+        timeout: ``(connect, read)`` timeout in seconds, passed to every call.
+            Defaults to ``DEFAULT_TIMEOUT``.
     """
 
-    def __init__(self, session, sleep):
+    def __init__(self, session, sleep, timeout: tuple[float, float] = DEFAULT_TIMEOUT):
         self.session = session
         self.sleep = sleep
+        self.timeout = timeout
 
-    def get(self, url: str, timeout: int):
+    def get(self, url: str):
         """Send a GET request and return the response body.
 
         Server errors in ``RETRYABLE_STATUS_CODES`` are retried, with a pause
@@ -59,7 +72,6 @@ class HttpClient:
 
         Args:
             url: Address to request.
-            timeout: Seconds to wait for the server before giving up.
 
         Returns:
             The raw response body, as bytes.
@@ -80,7 +92,7 @@ class HttpClient:
             # The try only wraps the call: any other line that raised one of
             # these exceptions would be a bug, not a network failure.
             try:
-                r = self.session.get(url=url, timeout=timeout)
+                r = self.session.get(url=url, timeout=self.timeout)
             except RETRYABLE_EXCEPTIONS as exc:
                 # The server never answered. On the last attempt, give up and
                 # keep the requests exception as the cause (from exc), so the
