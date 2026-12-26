@@ -2,10 +2,15 @@
 
 import json
 
-from hkmw.common.errors import HkmaApiError
+from hkmw.common.errors import HkmaApiError, TooManyPagesError
+
+# Most pages fetched in one call, so a bug in the API (such as an ignored
+# offset) cannot loop until the Lambda is killed. The full history takes 8
+# requests at 1000 rows per page, and grows by about 250 rows a year.
+MAX_PAGES = 20
 
 
-def fetch_pages(client, url, pagesize):
+def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES):
     """Fetch every page of an HKMA dataset and return the raw bodies.
 
     The bodies are returned untouched, so they can be stored as they are and
@@ -16,6 +21,8 @@ def fetch_pages(client, url, pagesize):
         url: Endpoint address, without a query string.
         pagesize: Number of rows to ask for per page. HKMA documents a maximum
             of 1000.
+        max_pages: Most requests to send, counting the final empty page.
+            Defaults to ``MAX_PAGES``.
 
     Returns:
         A list of raw response bodies, as bytes, one per page, in the order HKMA
@@ -23,6 +30,7 @@ def fetch_pages(client, url, pagesize):
 
     Raises:
         HkmaApiError: If HKMA reports a failure in the body of an HTTP 200.
+        TooManyPagesError: If no empty page came within ``max_pages`` requests.
         HttpClientError: If a request fails; raised by ``client``.
         KeyError: If HKMA reports a success but the body has no ``result`` or
             ``records``, which means the format of the API changed.
@@ -32,7 +40,7 @@ def fetch_pages(client, url, pagesize):
 
     # HKMA never gives the total number of rows (datasize only counts the
     # current page), so the number of pages is unknown until an empty one comes.
-    while True:
+    for _ in range(max_pages):
         body = client.get(f"{url}?pagesize={pagesize}&offset={offset}")
         data = json.loads(body)
         header = data.get("header", {})
@@ -57,3 +65,7 @@ def fetch_pages(client, url, pagesize):
         # Move by the rows received, not by pagesize, so a page shorter than
         # requested does not make the next request skip rows.
         offset += len(records)
+
+    # Only reached when no empty page came: the return above leaves the function.
+    # Raise rather than return the pages, which would look like the full history.
+    raise TooManyPagesError(url=url, max_pages=max_pages)

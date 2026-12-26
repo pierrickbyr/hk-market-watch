@@ -140,3 +140,13 @@ class HkmaApiError(Exception):
         self.url = url
 
         super().__init__(f"Error {err_code} from {url}: {err_msg}")
+
+
+class TooManyPagesError(Exception):
+    """HKMA kept sending rows after the maximum number of pages."""
+
+    def __init__(self, url: str, max_pages: int):
+        self.url = url
+        self.max_pages = max_pages
+
+        super().__init__(f"Reach the max pages limit {max_pages} for url: {url}")

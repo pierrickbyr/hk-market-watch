@@ -2,7 +2,7 @@
 
 import pytest
 
-from hkmw.common.errors import HkmaApiError
+from hkmw.common.errors import HkmaApiError, TooManyPagesError
 from hkmw.common.http_client import HttpClient
 from hkmw.ingestion.hkma.client import fetch_pages
 from tests.unit.fakes import FakeSession, fake_response
@@ -79,3 +79,22 @@ def test_fetch_pages_raises_when_hkma_reports_failure():
     assert exc_info.value.err_code == "9999"
     assert exc_info.value.err_msg == "System error"
     assert str(exc_info.value) == "Error 9999 from https://example.com: System error"
+
+
+def test_fetch_pages_raises_when_pages_never_end():
+    """An API that never sends an empty page raises instead of looping forever."""
+    session = FakeSession(
+        [
+            fake_response(body=PAGE),
+            fake_response(body=PAGE),
+            fake_response(body=PAGE),
+        ]
+    )
+
+    client = HttpClient(session=session, sleep=None)
+
+    with pytest.raises(TooManyPagesError) as exc_info:
+        fetch_pages(client=client, url="https://example.com", pagesize=1000, max_pages=3)
+
+    assert exc_info.value.max_pages == 3
+    assert len(session.calls) == 3
