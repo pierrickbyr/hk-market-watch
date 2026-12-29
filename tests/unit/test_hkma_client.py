@@ -98,3 +98,17 @@ def test_fetch_pages_raises_when_pages_never_end():
 
     assert exc_info.value.max_pages == 3
     assert len(session.calls) == 3
+
+
+def test_fetch_pages_sends_segment_on_every_request():
+    """The segment is in the URL of every request, not only the first."""
+    session = FakeSession([fake_response(body=PAGE), fake_response(body=EMPTY_PAGE)])
+
+    client = HttpClient(session=session, sleep=None)
+
+    fetch_pages(client=client, url="https://example.com", segment="hibor.fixing", pagesize=1000)
+
+    assert [call["url"] for call in session.calls] == [
+            "https://example.com?segment=hibor.fixing&pagesize=1000&offset=0",
+            "https://example.com?segment=hibor.fixing&pagesize=1000&offset=1",
+        ]

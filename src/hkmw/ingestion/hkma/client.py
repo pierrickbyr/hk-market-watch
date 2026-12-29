@@ -1,6 +1,7 @@
 """Client for the HKMA public API."""
 
 import json
+from urllib.parse import urlencode
 
 from hkmw.common.errors import HkmaApiError, TooManyPagesError
 
@@ -10,7 +11,7 @@ from hkmw.common.errors import HkmaApiError, TooManyPagesError
 MAX_PAGES = 20
 
 
-def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES):
+def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES, segment=None):
     """Fetch every page of an HKMA dataset and return the raw bodies.
 
     The bodies are returned untouched, so they can be stored as they are and
@@ -41,7 +42,17 @@ def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES):
     # HKMA never gives the total number of rows (datasize only counts the
     # current page), so the number of pages is unknown until an empty one comes.
     for _ in range(max_pages):
-        body = client.get(f"{url}?pagesize={pagesize}&offset={offset}")
+
+        params = {}
+        if segment is not None:
+            params["segment"] = segment
+            
+        params["pagesize"] = pagesize
+        params["offset"] =  offset
+
+        encoded_url = urlencode(params)
+
+        body = client.get(f"{url}?{encoded_url}")
         data = json.loads(body)
         header = data.get("header", {})
 

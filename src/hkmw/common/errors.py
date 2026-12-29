@@ -143,7 +143,20 @@ class HkmaApiError(Exception):
 
 
 class TooManyPagesError(Exception):
-    """HKMA kept sending rows after the maximum number of pages."""
+    """HKMA kept sending rows after the maximum number of pages.
+
+    ``fetch_pages`` raises it when no empty page came within ``max_pages``
+    requests, for example because the API ignores the offset. The pages already
+    fetched are dropped: returning them would look like the full history.
+
+    Args:
+        url: Address that was requested, without the query string.
+        max_pages: Number of requests made before giving up.
+
+    Attributes:
+        url: Address that was requested, without the query string.
+        max_pages: Number of requests made before giving up.
+    """
 
     def __init__(self, url: str, max_pages: int):
         self.url = url
