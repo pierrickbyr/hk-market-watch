@@ -112,3 +112,18 @@ def test_fetch_pages_sends_segment_on_every_request():
             "https://example.com?segment=hibor.fixing&pagesize=1000&offset=0",
             "https://example.com?segment=hibor.fixing&pagesize=1000&offset=1",
         ]
+
+
+@pytest.mark.parametrize("segment", ["", "hiborfixing"])
+def test_fetch_pages_rejects_unknown_segment(segment):
+    """An unknown segment raises ValueError before any request is sent."""
+    session = FakeSession([fake_response(body=PAGE), fake_response(body=EMPTY_PAGE)])
+    client = HttpClient(session=session, sleep=None)
+
+    with pytest.raises(ValueError) as exc_info:
+        fetch_pages(client=client, url="https://example.com", pagesize=1000, segment=segment)
+
+    assert session.calls == []
+    assert (
+        str(exc_info.value) == f"Invalid segment {segment!r}: expected one of hibor.fixing, honia"
+    )

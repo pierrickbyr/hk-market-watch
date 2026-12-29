@@ -10,6 +10,11 @@ from hkmw.common.errors import HkmaApiError, TooManyPagesError
 # requests at 1000 rows per page, and grows by about 250 rows a year.
 MAX_PAGES = 20
 
+# Datasets of the HIBOR endpoint, chosen with its "segment" parameter. HKMA
+# answers an unknown segment with HTTP 200 and its default data, not an error,
+# so a typo has to be caught here. "hibor" is left out: it stopped in 2013.
+VALID_SEGMENTS = frozenset({"hibor.fixing", "honia"})
+
 
 def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES, segment=None):
     """Fetch every page of an HKMA dataset and return the raw bodies.
@@ -24,18 +29,29 @@ def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES, segment=None):
             of 1000.
         max_pages: Most requests to send, counting the final empty page.
             Defaults to ``MAX_PAGES``.
+        segment: One of ``VALID_SEGMENTS``, for an endpoint that holds several
+            datasets. None, the default, sends no segment at all.
 
     Returns:
         A list of raw response bodies, as bytes, one per page, in the order HKMA
         sent them. The final empty page is left out.
 
     Raises:
+        ValueError: If ``segment`` is not in ``VALID_SEGMENTS``. Raised before
+            any request is sent.
         HkmaApiError: If HKMA reports a failure in the body of an HTTP 200.
         TooManyPagesError: If no empty page came within ``max_pages`` requests.
         HttpClientError: If a request fails; raised by ``client``.
         KeyError: If HKMA reports a success but the body has no ``result`` or
             ``records``, which means the format of the API changed.
     """
+
+    # None is allowed: it means the endpoint has no segment. An empty string is
+    # not, because it is a mistake of the caller.
+    if segment is not None and segment not in VALID_SEGMENTS:
+        allowed = ", ".join(sorted(VALID_SEGMENTS))
+        raise ValueError(f"Invalid segment {segment!r}: expected one of {allowed}")
+
     offset = 0
     pages = []
 
