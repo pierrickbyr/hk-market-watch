@@ -58,13 +58,12 @@ def fetch_pages(client, url, pagesize, max_pages=MAX_PAGES, segment=None):
     # HKMA never gives the total number of rows (datasize only counts the
     # current page), so the number of pages is unknown until an empty one comes.
     for _ in range(max_pages):
-
         params = {}
         if segment is not None:
             params["segment"] = segment
-            
+
         params["pagesize"] = pagesize
-        params["offset"] =  offset
+        params["offset"] = offset
 
         encoded_url = urlencode(params)
 

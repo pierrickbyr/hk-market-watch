@@ -109,9 +109,9 @@ def test_fetch_pages_sends_segment_on_every_request():
     fetch_pages(client=client, url="https://example.com", segment="hibor.fixing", pagesize=1000)
 
     assert [call["url"] for call in session.calls] == [
-            "https://example.com?segment=hibor.fixing&pagesize=1000&offset=0",
-            "https://example.com?segment=hibor.fixing&pagesize=1000&offset=1",
-        ]
+        "https://example.com?segment=hibor.fixing&pagesize=1000&offset=0",
+        "https://example.com?segment=hibor.fixing&pagesize=1000&offset=1",
+    ]
 
 
 @pytest.mark.parametrize("segment", ["", "hiborfixing"])
